@@ -1,0 +1,22 @@
+# PyCharm & VS Code
+.idea/
+.vscode/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+wheels/
+
+# Сборка и упаковка (PyInstaller / Nuitka)
+build/
+dist/
+*.spec
+*.exe
+
+# Локальные конфиги или тестовые бандлы
+*.bundle
+.pocketsync.json
