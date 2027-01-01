@@ -3,17 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-
-@dataclass(frozen=True, slots=True, eq=False, match_args=False)
-class GitError:
-    """Описание ошибки при выполнении операции Git.
-
-    Attributes:
-        code: Код возврата процесса или внутренний код ошибки
-        reason: Описание причины сбоя
-    """
-    code: int
-    reason: str
+from pocketsync.error import Error
 
 
 @dataclass(frozen=True, slots=True, eq=False, match_args=False)
@@ -142,7 +132,7 @@ class GitRepository:
             return int(out)
         return None
 
-    def get_all_tags(self) -> list[TagInfo] | GitError:
+    def get_all_tags(self) -> list[TagInfo] | Error:
         """Возвращает список всех локальных тегов, отсортированных по дате фиксации изменений.
 
         Поддерживает как легковесные, так и аннотированные теги.
@@ -156,7 +146,7 @@ class GitRepository:
             "refs/tags"
         )
         if code != 0:
-            return GitError(code=code, reason=f"Не удалось получить список тегов: {err}")
+            return Error(code=code, reason=f"Не удалось получить список тегов: {err}")
 
         if not out:
             return []
@@ -190,7 +180,7 @@ class GitRepository:
         )
         return code == 0
 
-    def ensure_clean_branch(self) -> GitError | None:
+    def ensure_clean_branch(self) -> Error | None:
         """Проверяет готовность репозитория к синхронизации.
 
         Убеждается, что активна целевая ветка (target_branch) и в рабочем каталоге
@@ -201,23 +191,23 @@ class GitRepository:
         """
         code, current_branch, err = self._run_git("rev-parse", "--abbrev-ref", "HEAD")
         if code != 0:
-            return GitError(code=code, reason=f"Не удалось определить текущую ветку: {err}")
+            return Error(code=code, reason=f"Не удалось определить текущую ветку: {err}")
 
         if current_branch != self.target_branch:
             err = f"Текущая ветка '{current_branch}', а для синхронизации требуется '{self.target_branch}'."
-            return GitError(code=1, reason=err)
+            return Error(code=1, reason=err)
 
         code, status_out, err = self._run_git("status", "--porcelain")
         if code != 0:
-            return GitError(code=code, reason=f"Ошибка проверки статуса репозитория: {err}")
+            return Error(code=code, reason=f"Ошибка проверки статуса репозитория: {err}")
 
         if status_out:
             err = "В рабочем каталоге есть незафиксированные изменения.\nЗафиксируйте их перед синхронизацией."
-            return GitError(code=1, reason=err)
+            return Error(code=1, reason=err)
 
         return None
 
-    def verify_bundle(self, bundle_path: Path) -> GitError | None:
+    def verify_bundle(self, bundle_path: Path) -> Error | None:
         """Проверяет существование, целостность и применимость файла пакета (.bundle).
 
         Args:
@@ -227,16 +217,16 @@ class GitRepository:
             None, если пакет валиден и может быть применён, иначе GitError.
         """
         if not bundle_path.is_file():
-            return GitError(code=1, reason=f"Файл пакета не найден:\n  {bundle_path}")
+            return Error(code=1, reason=f"Файл пакета не найден:\n  {bundle_path}")
 
         code, _, err = self._run_git("bundle", "verify", str(bundle_path))
         if code != 0:
             err = f"Проверка пакета не пройдена (возможно, он повреждён или не хватает фиксированных изменений):\n{err}"
-            return GitError(code=code, reason=err)
+            return Error(code=code, reason=err)
 
         return None
 
-    def create_bundle(self, full: bool = False) -> BundleCreateResult | GitError:
+    def create_bundle(self, full: bool = False) -> BundleCreateResult | Error:
         """Фиксирует текущее состояние тегом и упаковывает изменения в .bundle файл.
 
         Предварительно сдвигает тег текущей машины (repository_tag) на последний коммит
@@ -255,21 +245,21 @@ class GitRepository:
 
         head_hash = self.resolve_commit_hash(self.target_branch)
         if not head_hash:
-            return GitError(code=1, reason=f"Ветка '{self.target_branch}' не содержит коммитов.")
+            return Error(code=1, reason=f"Ветка '{self.target_branch}' не содержит коммитов.")
 
         head_ts = self.get_commit_timestamp(head_hash)
         if head_ts is None:
-            return GitError(code=1, reason="Не удалось получить дату последней фиксации изменений.")
+            return Error(code=1, reason="Не удалось получить дату последней фиксации изменений.")
 
         # 1. Сдвигаем тег текущей машины на последний коммит master
         code, _, err = self._run_git(
             "tag", "-f", "--end-of-options", self.repository_tag, head_hash
         )
         if code != 0:
-            return GitError(code=code, reason=f"Не удалось обновить тег '{self.repository_tag}':\n  {err}")
+            return Error(code=code, reason=f"Не удалось обновить тег '{self.repository_tag}':\n  {err}")
 
         tags_res = self.get_all_tags()
-        if isinstance(tags_res, GitError):
+        if isinstance(tags_res, Error):
             return tags_res
 
         tag_names = [t.name for t in tags_res]
@@ -311,7 +301,7 @@ class GitRepository:
         try:
             self.bundle_dir.mkdir(parents=True, exist_ok=True)
         except OSError as e:
-            return GitError(code=1, reason=f"Не удалось создать или открыть каталог с пакетами: {e}")
+            return Error(code=1, reason=f"Не удалось создать или открыть каталог с пакетами: {e}")
 
         filename = f"{timestamp_to_str(start_ts)}_to_{timestamp_to_str(head_ts)}.bundle"
         bundle_path = self.bundle_dir / filename
@@ -319,7 +309,7 @@ class GitRepository:
         # 4. Создаем бандл
         code, _, err = self._run_git("bundle", "create", str(bundle_path), *rev_args)
         if code != 0:
-            return GitError(code=code, reason=f"Ошибка при создании bundle-файла:\n{err}")
+            return Error(code=code, reason=f"Ошибка при создании bundle-файла:\n{err}")
 
         return BundleCreateResult(
             bundle_path=bundle_path,
@@ -334,7 +324,7 @@ class GitRepository:
             for ref in out.splitlines():
                 self._run_git("update-ref", "-d", "--end-of-options", ref)
 
-    def apply_bundle(self, bundle_path: Path) -> BundleApplyResult | GitError:
+    def apply_bundle(self, bundle_path: Path) -> BundleApplyResult | Error:
         """Проверяет пакет, обновляет целевую ветку (fast-forward) и теги строго вперёд.
 
         Загружает объекты во временную область refs/pocketsync/*, проверяет отсутствие
@@ -357,7 +347,7 @@ class GitRepository:
 
         old_head = self.resolve_commit_hash(self.target_branch)
         if not old_head:
-            return GitError(code=1, reason=f"Ветка '{self.target_branch}' не найдена.")
+            return Error(code=1, reason=f"Ветка '{self.target_branch}' не найдена.")
 
         self.cleanup_temp_refs()
         try:
@@ -368,7 +358,7 @@ class GitRepository:
                 "refs/tags/*:refs/pocketsync/tags/*"
             )
             if code != 0:
-                return GitError(code=code, reason=f"Ошибка при чтении объектов из пакета:\n{err}")
+                return Error(code=code, reason=f"Ошибка при чтении объектов из пакета:\n{err}")
 
             # 2. Обновляем ветку master (строго fast-forward)
             bundle_branch_hash = self.resolve_commit_hash(f"refs/pocketsync/heads/{self.target_branch}")
@@ -381,7 +371,7 @@ class GitRepository:
                     )
                     if code != 0:
                         err = f"Не удалось выполнить fast-forward ветки {self.target_branch}:\n{err}"
-                        return GitError(code=code, reason=err)
+                        return Error(code=code, reason=err)
                     branch_updated = True
 
                 elif not self.is_ancestor(bundle_branch_hash, old_head):
@@ -389,7 +379,7 @@ class GitRepository:
                         f"Обнаружено расхождение истории в ветке '{self.target_branch}'.\n"
                         "Автоматическое слияние отменено для защиты истории."
                     )
-                    return GitError(code=1, reason=err)
+                    return Error(code=1, reason=err)
 
             new_head = self.resolve_commit_hash(self.target_branch) or old_head
 

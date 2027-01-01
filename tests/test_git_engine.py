@@ -4,10 +4,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from pocketsync.error import Error
 from pocketsync.git_engine import (
     BundleApplyResult,
     BundleCreateResult,
-    GitError,
     GitRepository,
 )
 
@@ -66,12 +66,12 @@ class TestGitEngine(unittest.TestCase):
         (self.node_a_dir / "untracked.txt").write_text("x", encoding="utf-8")
 
         res = self.engine_a.create_bundle()
-        self.assertIsInstance(res, GitError)
+        self.assertIsInstance(res, Error)
 
         (self.node_a_dir / "untracked.txt").unlink()
         _git(self.node_a_dir, "checkout", "-b", "feature")
         res2 = self.engine_a.create_bundle()
-        self.assertIsInstance(res2, GitError)
+        self.assertIsInstance(res2, Error)
 
     def test_full_and_incremental_bundle_sync_between_nodes(self) -> None:
         c0 = _commit(self.node_a_dir, "init.txt", "v0", 1700000500)
@@ -140,11 +140,11 @@ class TestGitEngine(unittest.TestCase):
     def test_verify_missing_or_corrupt_bundle(self) -> None:
         _commit(self.node_a_dir, "f1.txt", "1", 1700000100)
         missing = self.usb_dir / "absent.bundle"
-        self.assertIsInstance(self.engine_a.verify_bundle(missing), GitError)
+        self.assertIsInstance(self.engine_a.verify_bundle(missing), Error)
 
         bad = self.usb_dir / "bad.bundle"
         bad.write_text("not a git bundle", encoding="utf-8")
-        self.assertIsInstance(self.engine_a.apply_bundle(bad), GitError)
+        self.assertIsInstance(self.engine_a.apply_bundle(bad), Error)
 
     def test_diverged_history_rejected(self) -> None:
         c1 = _commit(self.node_a_dir, "f1.txt", "1", 1700000100)
@@ -170,7 +170,7 @@ class TestGitEngine(unittest.TestCase):
         assert isinstance(b_bundle, BundleCreateResult)
 
         err = self.engine_a.apply_bundle(b_bundle.bundle_path)
-        self.assertIsInstance(err, GitError)
+        self.assertIsInstance(err, Error)
 
 
 if __name__ == "__main__":

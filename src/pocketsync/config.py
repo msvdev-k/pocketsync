@@ -3,6 +3,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from pocketsync.error import Error
+
 DEFAULT_BUNDLE_DIR = "УКАЖИТЕ_ПУТЬ_К_КАТАЛОГУ_С_ПАКЕТАМИ"
 DEFAULT_REPOSITORY_TAG = "УКАЖИТЕ_ТЕГ_ТЕКУЩЕГО_РЕПОЗИТОРИЯ"
 
@@ -24,12 +26,6 @@ class AppConfig:
     repository_tag: str
 
 
-@dataclass(frozen=True, slots=True, eq=False, match_args=False)
-class FetchError:
-    code: int
-    reason: str
-
-
 def create_template(config_path: Path) -> None:
     """Создает шаблонный файл конфигурации."""
     template = {
@@ -49,7 +45,7 @@ def is_valid_git_tag(tag: str) -> bool:
     return True
 
 
-def load_config(repo_dir: Path) -> AppConfig | FetchError:
+def load_config(repo_dir: Path) -> AppConfig | Error:
     """Проверяет репозиторий и загружает конфигурацию из .git/pocketsync.json.
 
     Если файл отсутствует или содержит шаблонные значения — возвращает описание ошибки
@@ -59,7 +55,7 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
 
     if not repo_path.is_dir() or not git_dir.is_dir():
         err = f"Ошибка: указанный путь не является Git-репозиторием:\n  {repo_path}\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     config_path = git_dir / CONFIG_FILENAME
 
@@ -68,7 +64,7 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
         try:
             create_template(config_path)
         except OSError as e:
-            return FetchError(code=1, reason=f"Не удалось создать файл конфигурации: {e}\n")
+            return Error(code=1, reason=f"Не удалось создать файл конфигурации: {e}\n")
 
         err = (
             "Создан шаблонный файл конфигурации:\n"
@@ -78,12 +74,12 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
             f"  - '{KEY_REPOSITORY_TAG}' — уникальный тег текущего репозитория\n\n"
             "После сохранения файла запустите программу повторно.\n"
         )
-        return FetchError(code=0, reason=err)
+        return Error(code=0, reason=err)
 
     # 2. Чтение существующего файла
     if not config_path.is_file():
         err = f"Ошибка: путь конфигурации не является файлом:\n  {config_path}\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     try:
         raw_text = config_path.read_text(encoding="utf-8")
@@ -91,11 +87,11 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
 
     except UnicodeDecodeError:
         err = f"Ошибка кодировки: сохраните файл конфигурации в UTF-8:\n  {config_path}\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     except OSError as e:
         err = f"Не удалось прочитать файл конфигурации:\n  {config_path}\nДетали: {e}\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     except json.JSONDecodeError as e:
         err = (
@@ -103,18 +99,18 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
             f"Детали: {e}\n"
             "Подсказка: в Windows используйте прямые слэши (E:/bundles) или двойные обратные (E:\\\\bundles).\n"
         )
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     if not isinstance(data, dict):
         err = (
             f"Ошибка структуры файла конфигурации:\n  {config_path}\n\n"
             "Удалите файл и запустите программу повторно для создания шаблона.\n"
         )
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     if not isinstance(data.get(KEY_BUNDLE_DIR), str):
         err = "В файле конфигурации необходимо определить путь к каталогу с пакетами\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     if not isinstance(data.get(KEY_REPOSITORY_TAG), str):
         err = (
@@ -122,7 +118,7 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
             "Тег необходимо указать в виде строки содержащей только:\n"
             "  латинские буквы, цифры, '-', '_', '.', '/' (не начиная с '-').\n"
         )
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     bundle_dir_raw = str(data.get(KEY_BUNDLE_DIR, "")).strip()
     repository_tag = str(data.get(KEY_REPOSITORY_TAG, "")).strip()
@@ -140,13 +136,13 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
             f"Пожалуйста, замените шаблонные значения в '{KEY_BUNDLE_DIR}' и '{KEY_REPOSITORY_TAG}' "
             "на реальные и перезапустите программу.\n"
         )
-        return FetchError(code=0, reason=err)
+        return Error(code=0, reason=err)
 
     # 4. Валидация пути к каталогу с пакетами
     bundle_dir = Path(bundle_dir_raw).resolve()
     if bundle_dir.is_relative_to(repo_path):
         err = f"Каталог с пакетами не должен находится в рабочей директории:\n  {repo_path}\n"
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     # 5. Валидация тега для защиты от некорректных/опасных аргументов Git
     if not is_valid_git_tag(repository_tag):
@@ -154,7 +150,7 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
             f"Некорректный тег '{repository_tag}' в конфигурации.\n"
             "Используйте только латинские буквы, цифры, '-', '_', '.', '/' (не начиная с '-').\n"
         )
-        return FetchError(code=1, reason=err)
+        return Error(code=1, reason=err)
 
     return AppConfig(
         repo_path=repo_path,

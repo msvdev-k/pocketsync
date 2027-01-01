@@ -11,10 +11,10 @@ from pocketsync.config import (
     KEY_BUNDLE_DIR,
     KEY_REPOSITORY_TAG,
     AppConfig,
-    FetchError,
     is_valid_git_tag,
     load_config,
 )
+from pocketsync.error import Error
 
 
 class TestTagValidation(unittest.TestCase):
@@ -76,21 +76,21 @@ class TestLoadConfig(unittest.TestCase):
 
     def test_non_existent_repo_dir(self) -> None:
         result = load_config(self.root / "missing_dir")
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_dir_without_git_folder(self) -> None:
         plain_dir = self.root / "plain"
         plain_dir.mkdir()
         result = load_config(plain_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_first_run_creates_template(self) -> None:
         self.assertFalse(self.config_path.exists())
         result = load_config(self.repo_dir)
 
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 0)
         self.assertTrue(self.config_path.is_file())
 
@@ -102,19 +102,19 @@ class TestLoadConfig(unittest.TestCase):
         with patch("pathlib.Path.open", side_effect=OSError("Permission denied")):
             result = load_config(self.repo_dir)
 
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_config_path_is_directory(self) -> None:
         self.config_path.mkdir()
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_invalid_encoding(self) -> None:
         self.config_path.write_bytes(b"\xff\xfe\xfd")
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_os_error_on_read(self) -> None:
@@ -122,19 +122,19 @@ class TestLoadConfig(unittest.TestCase):
         with patch("pathlib.Path.read_text", side_effect=OSError("Read failed")):
             result = load_config(self.repo_dir)
 
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_invalid_json_syntax(self) -> None:
         self.config_path.write_text("{ broken json", encoding="utf-8")
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_json_root_is_not_dict(self) -> None:
         self._write_config(["list", "instead", "of", "dict"])
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_non_string_fields(self) -> None:
@@ -149,7 +149,7 @@ class TestLoadConfig(unittest.TestCase):
             with self.subTest(payload=payload):
                 self._write_config(payload)
                 result = load_config(self.repo_dir)
-                self.assertIsInstance(result, FetchError)
+                self.assertIsInstance(result, Error)
                 self.assertEqual(result.code, 1)
 
     def test_unmodified_template_or_empty_values(self) -> None:
@@ -164,7 +164,7 @@ class TestLoadConfig(unittest.TestCase):
             with self.subTest(payload=payload):
                 self._write_config(payload)
                 result = load_config(self.repo_dir)
-                self.assertIsInstance(result, FetchError)
+                self.assertIsInstance(result, Error)
                 self.assertEqual(result.code, 0)
 
     def test_bundle_dir_inside_repo_rejected(self) -> None:
@@ -174,7 +174,7 @@ class TestLoadConfig(unittest.TestCase):
             KEY_REPOSITORY_TAG: "node1",
         })
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_bundle_dir_equals_repo_rejected(self) -> None:
@@ -184,7 +184,7 @@ class TestLoadConfig(unittest.TestCase):
         })
         with patch("pathlib.Path.resolve", side_effect=[self.repo_dir, self.repo_dir]):
             result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_invalid_repository_tag_rejected(self) -> None:
@@ -193,7 +193,7 @@ class TestLoadConfig(unittest.TestCase):
             KEY_REPOSITORY_TAG: "--malicious-flag",
         })
         result = load_config(self.repo_dir)
-        self.assertIsInstance(result, FetchError)
+        self.assertIsInstance(result, Error)
         self.assertEqual(result.code, 1)
 
     def test_valid_config_loaded_successfully(self) -> None:
