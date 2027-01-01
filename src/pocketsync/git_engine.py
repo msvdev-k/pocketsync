@@ -352,11 +352,12 @@ class GitRepository:
 
             # 4. Если ветка master продвинулась вперед — обновляем тег текущей машины
             if branch_updated:
-                self._run_git("tag", "-f", "--end-of-options", self.repository_tag, new_head)
-                if self.repository_tag not in updated_tags and self.repository_tag not in created_tags:
-                    updated_tags.append(self.repository_tag)
-                if self.repository_tag in skipped_tags:
-                    skipped_tags.remove(self.repository_tag)
+                t_code, _, _ = self._run_git("tag", "-f", "--end-of-options", self.repository_tag, new_head)
+                if t_code == 0:
+                    if self.repository_tag not in updated_tags and self.repository_tag not in created_tags:
+                        updated_tags.append(self.repository_tag)
+                    if self.repository_tag in skipped_tags:
+                        skipped_tags.remove(self.repository_tag)
 
             return BundleApplyResult(
                 bundle_path=bundle_path,
