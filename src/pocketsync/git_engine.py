@@ -69,6 +69,14 @@ def timestamp_to_str(ts: int) -> str:
 
 
 class GitRepository:
+    """Обёртка над Git-репозиторием для синхронизации через пакеты (.bundle).
+
+    Attributes:
+        repo_path: Путь к рабочему каталогу Git-репозитория
+        bundle_dir: Путь к каталогу на внешнем носителе для хранения пакетов
+        repository_tag: Уникальный тег текущего экземпляра репозитория
+        target_branch: Имя синхронизируемой ветки (по умолчанию 'master')
+    """
 
     def __init__(self,
                  repo_path: Path,
@@ -81,7 +89,14 @@ class GitRepository:
         self.target_branch: str = target_branch
 
     def _run_git(self, *args: str) -> tuple[int, str, str]:
-        """Запускает команду git в указанном репозитории."""
+        """Выполняет терминальную команду git с переданными аргументами в каталоге репозитория.
+
+        Args:
+            *args: Аргументы командной строки для исполняемого файла git.
+
+        Returns:
+            Кортеж (код_возврата, стандартный_вывод, вывод_ошибок).
+        """
         cmd = ("git", *args)
         try:
             proc = subprocess.run(
@@ -99,22 +114,42 @@ class GitRepository:
         except OSError as e:
             return 1, "", f"Ошибка запуска процесса git: {e}"
 
-    def _resolve_commit_hash(self, commit_ref: str) -> str | None:
-        """Возвращает полный хэш коммита для указанной ссылки или None, если она не существует."""
+    def resolve_commit_hash(self, commit_ref: str) -> str | None:
+        """Преобразует символьную ссылку (ветку, тег, ревизию) в полный SHA-1 хэш фиксированного изменения.
+
+        Args:
+            commit_ref: Имя ветки, тега, хэш или выражение ревизии (например, 'HEAD~1').
+
+        Returns:
+            Строка с полным хэшем фиксированного изменения или None, если ссылка не найдена.
+        """
         code, out, _ = self._run_git(
             "rev-parse", "--verify", "--quiet", "--end-of-options", f"{commit_ref}^{{commit}}"
         )
         return out if code == 0 and out else None
 
-    def _get_commit_timestamp(self, commit_ref: str) -> int | None:
-        """Возвращает UNIX-время коммита."""
+    def get_commit_timestamp(self, commit_ref: str) -> int | None:
+        """Возвращает время создания фиксации изменений в формате UNIX timestamp (в секундах).
+
+        Args:
+            commit_ref: Ссылка на фиксацию изменений или её хэш.
+
+        Returns:
+            Целое число секунд с начала эпохи UNIX или None при ошибке.
+        """
         code, out, _ = self._run_git("show", "-s", "--format=%ct", "--end-of-options", commit_ref)
         if code == 0 and out.isdigit():
             return int(out)
         return None
 
     def get_all_tags(self) -> list[TagInfo] | GitError:
-        """Возвращает список всех тегов, отсортированных от самого старого коммита к самому новому."""
+        """Возвращает список всех локальных тегов, отсортированных по дате фиксации изменений.
+
+        Поддерживает как легковесные, так и аннотированные теги.
+
+        Returns:
+            Список объектов TagInfo (от старых к новым) либо GitError при сбое.
+        """
         code, out, err = self._run_git(
             "for-each-ref",
             "--format=%(refname:short)|%(objectname)|%(*objectname)|%(committerdate:unix)|%(*committerdate:unix)",
@@ -141,14 +176,29 @@ class GitRepository:
         return tags
 
     def is_ancestor(self, older_commit: str, newer_commit: str) -> bool:
-        """Проверяет, является ли older_rev предком newer_rev (включая равенство)."""
+        """Проверяет, является ли older_commit предком newer_commit в графе истории.
+
+        Args:
+            older_commit: Хэш или ссылка предполагаемого родительской точки фиксации изменений.
+            newer_commit: Хэш или ссылка предполагаемого дочерней точки фиксации изменений.
+
+        Returns:
+            True, если older_commit достижим из newer_commit (включая их совпадение).
+        """
         code, _, _ = self._run_git(
             "merge-base", "--is-ancestor", "--end-of-options", older_commit, newer_commit
         )
         return code == 0
 
     def ensure_clean_branch(self) -> GitError | None:
-        """Проверяет, что репозиторий находится на ветке master и в рабочей директории нет конфликтов."""
+        """Проверяет готовность репозитория к синхронизации.
+
+        Убеждается, что активна целевая ветка (target_branch) и в рабочем каталоге
+        отсутствуют незафиксированные или неотслеживаемые изменения.
+
+        Returns:
+            None, если репозиторий готов к работе, иначе GitError с описанием проблемы.
+        """
         code, current_branch, err = self._run_git("rev-parse", "--abbrev-ref", "HEAD")
         if code != 0:
             return GitError(code=code, reason=f"Не удалось определить текущую ветку: {err}")
@@ -168,7 +218,14 @@ class GitRepository:
         return None
 
     def verify_bundle(self, bundle_path: Path) -> GitError | None:
-        """Проверяет целостность и применимость bundle-файла к текущему репозиторию."""
+        """Проверяет существование, целостность и применимость файла пакета (.bundle).
+
+        Args:
+            bundle_path: Путь к проверяемому .bundle файлу.
+
+        Returns:
+            None, если пакет валиден и может быть применён, иначе GitError.
+        """
         if not bundle_path.is_file():
             return GitError(code=1, reason=f"Файл пакета не найден:\n  {bundle_path}")
 
@@ -179,17 +236,28 @@ class GitRepository:
 
         return None
 
-    def create_bundle(self, full: bool = False, ) -> BundleCreateResult | GitError:
-        """Обновляет тег текущего репозитория и создает полный или инкрементальный .bundle файл."""
+    def create_bundle(self, full: bool = False) -> BundleCreateResult | GitError:
+        """Фиксирует текущее состояние тегом и упаковывает изменения в .bundle файл.
+
+        Предварительно сдвигает тег текущей машины (repository_tag) на последний коммит
+        целевой ветки. При full=False упаковывает диапазон от родителя самого раннего тега
+        до конца ветки (включая все теги); при full=True — всю историю ветки.
+
+        Args:
+            full: Если True, принудительно создаёт полный пакет всей истории.
+
+        Returns:
+            BundleCreateResult с путём к созданному файлу и списком тегов или GitError.
+        """
         branch_err = self.ensure_clean_branch()
         if branch_err is not None:
             return branch_err
 
-        head_hash = self._resolve_commit_hash(self.target_branch)
+        head_hash = self.resolve_commit_hash(self.target_branch)
         if not head_hash:
             return GitError(code=1, reason=f"Ветка '{self.target_branch}' не содержит коммитов.")
 
-        head_ts = self._get_commit_timestamp(head_hash)
+        head_ts = self.get_commit_timestamp(head_hash)
         if head_ts is None:
             return GitError(code=1, reason="Не удалось получить дату последней фиксации изменений.")
 
@@ -213,7 +281,7 @@ class GitRepository:
                 "rev-list", "--max-parents=0", "--reverse", "--end-of-options", self.target_branch
             )
             first_root = roots.splitlines()[0] if code == 0 and roots else head_hash
-            start_ts = self._get_commit_timestamp(first_root) or head_ts
+            start_ts = self.get_commit_timestamp(first_root) or head_ts
             rev_args = (self.target_branch, "--tags")
             is_full_bundle = True
 
@@ -223,10 +291,10 @@ class GitRepository:
             base_commit = oldest_tag.commit_hash
 
             # Чтобы сам base_commit (и самый младший тег) попал внутрь бандла, берем его родителя
-            parent_of_base = self._resolve_commit_hash(f"{base_commit}^1")
+            parent_of_base = self.resolve_commit_hash(f"{base_commit}^1")
 
             if parent_of_base is not None:
-                start_ts = self._get_commit_timestamp(parent_of_base) or oldest_tag.timestamp
+                start_ts = self.get_commit_timestamp(parent_of_base) or oldest_tag.timestamp
                 rev_args = (f"{parent_of_base}..{self.target_branch}", "--tags")
                 is_full_bundle = False
 
@@ -235,7 +303,7 @@ class GitRepository:
                     "rev-list", "--max-parents=0", "--reverse", "--end-of-options", self.target_branch
                 )
                 first_root = roots.splitlines()[0] if code == 0 and roots else head_hash
-                start_ts = self._get_commit_timestamp(first_root) or head_ts
+                start_ts = self.get_commit_timestamp(first_root) or head_ts
                 rev_args = (self.target_branch, "--tags")
                 is_full_bundle = True
 
@@ -259,15 +327,26 @@ class GitRepository:
             tags_included=tag_names,
         )
 
-    def _cleanup_temp_refs(self) -> None:
-        """Удаляет временные ссылки refs/pocketsync/* после импорта."""
+    def cleanup_temp_refs(self) -> None:
+        """Удаляет временные ссылки из пространства имён refs/pocketsync/* после импорта."""
         code, out, _ = self._run_git("for-each-ref", "--format=%(refname)", "refs/pocketsync")
         if code == 0 and out:
             for ref in out.splitlines():
                 self._run_git("update-ref", "-d", "--end-of-options", ref)
 
     def apply_bundle(self, bundle_path: Path) -> BundleApplyResult | GitError:
-        """Валидирует бандл, обновляет master (fast-forward) и сдвигает теги только вперед."""
+        """Проверяет пакет, обновляет целевую ветку (fast-forward) и теги строго вперёд.
+
+        Загружает объекты во временную область refs/pocketsync/*, проверяет отсутствие
+        расхождения истории, обновляет ветку и сдвигает теги только на более новые положения.
+
+        Args:
+            bundle_path: Путь к применяемому .bundle файлу.
+
+        Returns:
+            BundleApplyResult со сводкой обновлённых и добавленных ссылок или GitError.
+        """
+
         branch_err = self.ensure_clean_branch()
         if branch_err is not None:
             return branch_err
@@ -276,11 +355,11 @@ class GitRepository:
         if verify_err is not None:
             return verify_err
 
-        old_head = self._resolve_commit_hash(self.target_branch)
+        old_head = self.resolve_commit_hash(self.target_branch)
         if not old_head:
             return GitError(code=1, reason=f"Ветка '{self.target_branch}' не найдена.")
 
-        self._cleanup_temp_refs()
+        self.cleanup_temp_refs()
         try:
             # 1. Загружаем все ссылки из бандла во временное пространство refs/pocketsync/*
             code, _, err = self._run_git(
@@ -292,7 +371,7 @@ class GitRepository:
                 return GitError(code=code, reason=f"Ошибка при чтении объектов из пакета:\n{err}")
 
             # 2. Обновляем ветку master (строго fast-forward)
-            bundle_branch_hash = self._resolve_commit_hash(f"refs/pocketsync/heads/{self.target_branch}")
+            bundle_branch_hash = self.resolve_commit_hash(f"refs/pocketsync/heads/{self.target_branch}")
             branch_updated = False
 
             if bundle_branch_hash and bundle_branch_hash != old_head:
@@ -312,7 +391,7 @@ class GitRepository:
                     )
                     return GitError(code=1, reason=err)
 
-            new_head = self._resolve_commit_hash(self.target_branch) or old_head
+            new_head = self.resolve_commit_hash(self.target_branch) or old_head
 
             # 3. Обновляем теги строго вперед (если новый коммит является потомком старого)
             updated_tags: list[str] = []
@@ -331,7 +410,7 @@ class GitRepository:
                     tag_name, obj_hash, deref_hash = parts
                     bundle_tag_commit = deref_hash or obj_hash
 
-                    local_tag_commit = self._resolve_commit_hash(f"refs/tags/{tag_name}")
+                    local_tag_commit = self.resolve_commit_hash(f"refs/tags/{tag_name}")
                     if local_tag_commit is None:
                         t_code, _, _ = self._run_git(
                             "tag", "--end-of-options", tag_name, bundle_tag_commit
@@ -368,4 +447,4 @@ class GitRepository:
             )
 
         finally:
-            self._cleanup_temp_refs()
+            self.cleanup_temp_refs()
