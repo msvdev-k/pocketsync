@@ -145,7 +145,7 @@ def load_config(repo_dir: Path) -> AppConfig | FetchError:
     # 4. Валидация пути к каталогу с пакетами
     bundle_dir = Path(bundle_dir_raw).resolve()
     if bundle_dir.is_relative_to(repo_path):
-        err = f"Каталогу с пакетами не должен находится в рабочей директории:\n  {repo_path}\n"
+        err = f"Каталог с пакетами не должен находится в рабочей директории:\n  {repo_path}\n"
         return FetchError(code=1, reason=err)
 
     # 5. Валидация тега для защиты от некорректных/опасных аргументов Git
