@@ -11,7 +11,7 @@ from pocketsync.config import (
     KEY_BUNDLE_DIR,
     KEY_REPOSITORY_TAG,
     AppConfig,
-    is_valid_git_tag,
+    is_valid_git_ref,
     load_config,
 )
 from pocketsync.error import Error
@@ -29,7 +29,7 @@ class TestTagValidation(unittest.TestCase):
         ]
         for tag in valid_tags:
             with self.subTest(tag=tag):
-                self.assertTrue(is_valid_git_tag(tag))
+                self.assertTrue(is_valid_git_ref(tag))
 
     def test_invalid_tags(self) -> None:
         invalid_tags = [
@@ -50,7 +50,7 @@ class TestTagValidation(unittest.TestCase):
         ]
         for tag in invalid_tags:
             with self.subTest(tag=tag):
-                self.assertFalse(is_valid_git_tag(tag))
+                self.assertFalse(is_valid_git_ref(tag))
 
 
 class TestLoadConfig(unittest.TestCase):

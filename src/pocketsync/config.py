@@ -36,7 +36,7 @@ def create_template(config_path: Path) -> None:
         json.dump(template, f, ensure_ascii=False, indent=4)
 
 
-def is_valid_git_tag(tag: str) -> bool:
+def is_valid_git_ref(tag: str) -> bool:
     """Проверяет, безопасен ли тег для передачи в CLI-команды Git."""
     if not VALID_TAG_RE.match(tag):
         return False
@@ -145,7 +145,7 @@ def load_config(repo_dir: Path) -> AppConfig | Error:
         return Error(code=1, reason=err)
 
     # 5. Валидация тега для защиты от некорректных/опасных аргументов Git
-    if not is_valid_git_tag(repository_tag):
+    if not is_valid_git_ref(repository_tag):
         err = (
             f"Некорректный тег '{repository_tag}' в конфигурации.\n"
             "Используйте только латинские буквы, цифры, '-', '_', '.', '/' (не начиная с '-').\n"
