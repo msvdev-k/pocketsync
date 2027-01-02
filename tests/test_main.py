@@ -50,7 +50,7 @@ class TestMain(unittest.TestCase):
         mock_app_instance = MagicMock()
         with (
             patch("pocketsync.main.load_config", return_value=fake_cfg),
-            patch("pocketsync.main.AppController") as mock_ctrl_cls,
+            patch("pocketsync.main.AppContext") as mock_ctrl_cls,
             patch("pocketsync.main.build_ui", return_value="fake_menu") as mock_build_ui,
             patch("pocketsync.main.CLIApp", return_value=mock_app_instance) as mock_cli_cls,
         ):

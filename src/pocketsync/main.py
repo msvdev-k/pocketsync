@@ -4,7 +4,7 @@ from pathlib import Path
 from menucraft import CLIApp, output
 
 from pocketsync.config import load_config, is_valid_git_ref
-from pocketsync.controller import AppController
+from pocketsync.context import AppContext
 from pocketsync.error import Error
 from pocketsync.git_engine import GitRepository
 from pocketsync.view import build_ui
@@ -63,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
 
     title = f"PocketSync v{APP_VERSION} | Узел: {repo.repository_tag} | Ветка: {repo.target_branch}"
 
-    state = AppController(repo)
-    menu_bar = build_ui(state)
+    ctx = AppContext(repo)
+    menu_bar = build_ui(ctx)
 
     app = CLIApp(title, menu_bar)
     app.run()
