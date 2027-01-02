@@ -3,13 +3,12 @@ from pathlib import Path
 
 from menucraft import CLIApp, output
 
+from pocketsync import __version__ as app_version
 from pocketsync.config import load_config, is_valid_git_ref
 from pocketsync.context import AppContext
 from pocketsync.error import Error
 from pocketsync.git_engine import GitRepository
 from pocketsync.view import build_ui
-
-APP_VERSION = "2027.01.02"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -33,7 +32,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "-v", "--version",
         action="version",
-        version=f"%(prog)s {APP_VERSION}",
+        version=f"%(prog)s {app_version}",
     )
     return parser.parse_args(argv)
 
@@ -61,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
         target_branch=args.branch
     )
 
-    title = f"PocketSync v{APP_VERSION} | Узел: {repo.repository_tag} | Ветка: {repo.target_branch}"
+    title = f"PocketSync v{app_version} | Узел: {repo.repository_tag} | Ветка: {repo.target_branch}"
 
     ctx = AppContext(repo)
     menu_bar = build_ui(ctx)
